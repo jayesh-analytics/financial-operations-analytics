@@ -1,42 +1,36 @@
 # Financial Operations Analytics
 
-**Live dashboard** · [jayesh-analytics.github.io/financial-operations-analytics/](https://jayesh-analytics.github.io/financial-operations-analytics/)
-
+**Live dashboard** · [jayesh-analytics.github.io/financial-operations-analytics/](https://jayesh-analytics.github.io/financial-operations-analytics/)  
 **Dataset** · [UCI Online Retail, Daqing Chen (2015), CC BY 4.0](https://archive.ics.uci.edu/dataset/352/online+retail)
+
+## Project overview
+
+I built a retail finance dashboard to answer three questions: which products and customers drive gross profit, which overdue invoices should be collected first, and how much cash is tied up in inventory? The analysis covers **January–November 2011**, with **355,834 cleaned transaction lines** and all financial results reported in GBP.
+
+Sales and returns come from the original transactions. Costs, invoice payments, and inventory balances were modeled to illustrate how a finance team could analyze working capital.
 
 ![Executive overview of the Financial Operations Analytics dashboard](dashboard/screenshots/01-executive-overview.png)
 
-## Why I built it
+## What I built
 
-Sales totals tell only part of the story. I wanted to see which products contributed to gross profit, which overdue invoices to follow up on first, and how much cash was tied up in stock. The case study covers January–November 2011 in GBP.
+- **[Data preparation](python-notebook/pipeline.py)** — Cleaned transaction records, kept returns as negative sales, and documented exclusions before calculating the metrics.
+- **[MySQL data model and queries](sql/)** — Connected sales, customers, invoices, payments, and inventory. Wrote queries for monthly trends, customer concentration, receivables aging, and inventory turnover.
+- **[Python analysis notebook](python-notebook/financial_analysis.ipynb)** — Calculated gross profit, aging balances, and stock metrics, with charts and reconciliation checks.
+- **[Excel reconciliation workbook](reports/Financial-Reconciliation.xlsx)** — Tied invoice totals to payments received and balances outstanding at the reporting date.
+- **[Interactive Next.js dashboard](dashboard/)** — Built four views: executive overview, receivables and collections, profitability, and inventory risk. Added region filters and invoice drill-through. [View all four screenshots](dashboard/screenshots/).
+- **[Analysis and handover reports](reports/)** — Documented the findings, data model, technical tickets, metric definitions, exceptions, and DAX formulas.
 
-## What I implemented
-
-1. Cleaned the retail transactions, kept returns as negative sales, and documented the records excluded from the analysis.
-2. Modeled orders, products, customers, invoices, payments, and stock in MySQL. Built queries for monthly trends, receivables aging, customer concentration, and inventory turnover.
-3. Used Python to calculate the metrics and Excel to reconcile invoice amounts, payments, and outstanding balances.
-4. Built four Next.js dashboard views covering the executive overview, collections, profitability, and inventory risk.
-
-Sales and returns come from the source dataset. Unit costs, invoice payment activity, and stock balances are simulated because the dataset does not include them.
-
-## What I found
+## Results
 
 | Metric | Result |
 | --- | ---: |
-| Net sales from the retained transactions | £7.37m |
-| Gross profit and margin using modeled costs | £2.27m · 30.77% |
-| Outstanding receivables in the modeled ledger | £1.70m |
-| Overdue portion of modeled receivables | £745.7k |
-| Closing inventory in the model | £822.9k |
+| Net sales from retained transactions | £7.37m |
+| Modeled gross profit and margin | £2.27m · 30.77% |
+| Modeled outstanding receivables | £1.70m |
+| Modeled overdue receivables | £745.7k |
+| Modeled closing inventory | £822.9k |
 
-The analysis points to three next steps: prioritize customers with the largest overdue balances, review low-margin products with meaningful sales, and investigate slow-moving stock.
-
-## Project files
-
-- [SQL](sql/) · [Schema](sql/schema.sql), [analytical views](sql/analytics.sql), and [step-by-step analysis queries](sql/analysis_queries.sql).
-- [Python notebook](python-notebook/financial_analysis.ipynb) · Executed analysis with charts. [Data preparation script](python-notebook/pipeline.py).
-- [Dashboard](dashboard/) · Next.js source and [four report screenshots](dashboard/screenshots/).
-- [Reports](reports/) · Case study, executive memo, data model and technical tickets, Excel reconciliation, DAX reference, metric dictionary, and exception report.
+The findings suggest three priorities: follow up on the largest overdue balances, review low-margin products with meaningful sales, and investigate slow-moving stock. [Read the case study](reports/Financial-Analytics-Case-Study.pdf).
 
 ## Run the dashboard locally
 
