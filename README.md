@@ -3,7 +3,7 @@
 **Portfolio case study:** financial performance, receivables, profitability and working capital for a retail business.
 
 **Reporting period:** 1 January–30 November 2011 (334 days). **Currency:** GBP.  
-**Intended GitHub Pages deployment:** https://jayesh-analytics.github.io/financial-operations-analytics/ (verify the deployment status in Actions).
+**Live dashboard:** [GitHub Pages](https://jayesh-analytics.github.io/financial-operations-analytics/) · [Successful build, deployment and browser verification](https://github.com/jayesh-analytics/financial-operations-analytics/actions/runs/52224046929).
 
 ## Business questions
 
@@ -65,7 +65,7 @@ python analytics/pipeline.py --mysql
 unset MYSQL_PASSWORD
 ```
 
-SQL scripts are in `sql/`. The loader validates MySQL totals against independently calculated Python totals before marking the snapshot SQL-verified. Local MySQL execution was unavailable in the restricted authoring environment; GitHub Actions is configured to run an isolated MySQL 8 service before deploying.
+SQL scripts are in `sql/`. The loader validates MySQL totals against independently calculated Python totals before marking the snapshot SQL-verified. Local MySQL execution was unavailable in the restricted authoring environment; GitHub Actions successfully ran the independent reconciliation using an isolated MySQL 8 service before deploying.
 
 ### Dashboard
 
@@ -75,9 +75,11 @@ npm install
 npm run dev
 ```
 
-Next.js static export: `npm run build`. On GitHub Pages the dashboard reads validated snapshot data and computes interactive views in the browser, without an exposed local MySQL service or backend API. Sales region/month filters scope sales; as-of receivables use region only; inventory is global. The GitHub Actions workflow builds from this same repository, verifies SQL/Python, and deploys to Pages. Enable Settings → Pages → GitHub Actions for the publishing source.
+Next.js static export: `npm run build`. On GitHub Pages the dashboard reads validated snapshot data and computes interactive views in the browser, without an exposed local MySQL service or backend API. Sales region/month filters scope sales; as-of receivables use region only; inventory is global. The GitHub Actions workflow builds from this same repository, verifies SQL/Python, and deploys to Pages. The repository has GitHub Actions configured as its Pages publishing source.
 
 ## Deliverables
+
+PDF reports and the Excel workbook listed below were generated in the local project workspace; their binary upload is pending device reconnection. The source code and four live dashboard screenshots are already in this repository.
 
 - [SQL schema](sql/schema.sql), [views](sql/analytics.sql), [analysis queries](sql/analysis_queries.sql)
 - [Data model and technical specification](reports/Data-Model-and-Technical-Specification.pdf)
@@ -89,10 +91,11 @@ Next.js static export: `npm run build`. On GitHub Pages the dashboard reads vali
 - [Executive memo](reports/Executive-Memo.pdf)
 - [AI-assisted exception report](reports/AI-Assisted-Exception-Report.pdf)
 - [Next.js dashboard](dashboard/) and [single-repository publishing workflow](.github/workflows/pages.yml)
+- [Four verified live dashboard screenshots](screenshots/)
 
 ## Independent verification
 
-The executed notebook and pipeline recalculate monetary controls and isolate test exceptions. AI is used for explanation only. All monetary totals are computed deterministically, integer pence. Dashboard build, MySQL CI, native Power Query, and live screenshot checks must be verified in their intended environments.
+The executed notebook and pipeline recalculate monetary controls and isolate test exceptions. AI is used for explanation only. All monetary totals are computed deterministically, integer pence. The production dashboard build, isolated MySQL 8 reconciliation and live Playwright checks passed. Browser checks covered all four dashboard sections, the regional filter/reset, invoice drill-through, narrow mobile viewport and runtime errors. Native Power Query refresh and DAX execution in Power BI Desktop have not been verified.
 
 ## Design
 
