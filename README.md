@@ -79,8 +79,6 @@ Next.js static export: `npm run build`. On GitHub Pages the dashboard reads vali
 
 ## Deliverables
 
-PDF reports and the Excel workbook listed below were generated in the local project workspace; their binary upload is pending device reconnection. The source code and four live dashboard screenshots are already in this repository.
-
 - [SQL schema](sql/schema.sql), [views](sql/analytics.sql), [analysis queries](sql/analysis_queries.sql)
 - [Data model and technical specification](reports/Data-Model-and-Technical-Specification.pdf)
 - [Excel reconciliation](reports/Financial-Reconciliation.xlsx); complete invoice register and reusable Power Query M definition (native connection and refresh not verified)
