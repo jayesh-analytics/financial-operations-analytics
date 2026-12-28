@@ -2,17 +2,23 @@
 All monetary calculations use GBP pence (integers); dates use a fixed historical reporting close.
 """
 from pathlib import Path
-import argparse, hashlib, json, os, urllib.request, zipfile
+import argparse
+import hashlib
+import json
+import os
+import urllib.request
+import zipfile
+
 import pandas as pd
 import numpy as np
 
-ROOT=Path(__file__).resolve().parents[1]
-START=pd.Timestamp('2011-01-01')
-ASOF=pd.Timestamp('2011-11-30')
-SOURCE='https://archive.ics.uci.edu/static/public/352/online+retail.zip'
-SEED=7426
-MONTHS=pd.period_range(START, ASOF, freq='M').astype(str).tolist()
-BUCKETS=['Current','1–30','31–60','61–90','90+']
+ROOT = Path(__file__).resolve().parents[1]
+START = pd.Timestamp("2011-01-01")
+ASOF = pd.Timestamp("2011-11-30")
+SOURCE = "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
+SEED = 7426
+MONTHS = pd.period_range(START, ASOF, freq="M").astype(str).tolist()
+BUCKETS = ["Current", "1–30", "31–60", "61–90", "90+"]
 
 def stable(s):
     return int(hashlib.sha256(str(s).encode()).hexdigest()[:12],16)
@@ -202,61 +208,138 @@ def summarise(raw,orders,customers,products,inv,payments,ar,inventory,issues,che
     ar_detail['due_date']=ar_detail.due_date.dt.strftime('%Y-%m-%d')
     return {'meta':{'asOf':str(ASOF.date()),'start':str(START.date()),'months':MONTHS,'source':'UCI Online Retail, Chen (2015), CC BY 4.0','sourceUrl':'https://doi.org/10.24432/C5BW33','sourceSha256':hashlib.sha256(source.read_bytes()).hexdigest(),'rawRows':len(raw),'validLines':len(orders),'products':len(products),'customers':len(customers),'currency':'GBP','sqlVerification':'Not run'},'headline':headline,'sales':json_rows(sales),'productNames':dict(zip(products.product_id,products.product_name)),'products':json_rows(prod),'customers':json_rows(cust),'invoices':json_rows(ar_detail),'payments':json_rows(payment_trend),'stockMonths':json_rows(stock_monthly),'inventory':json_rows(final[['product_id','stock_quantity','last_3_month_sales','inventory_value_pence','cover_days','slow','stockout_signal']]),'issues':issues,'checks':checks,'fixtures':fixtures,'agingBuckets':BUCKETS}
 
-def verify_mysql(work,expected):
-    """Run in MySQL 8. Isolated database only; no existing schemas overwritten."""
+def verify_mysql(work, expected):
+    """Compare the Python totals to the same calculation in MySQL."""
+
     import mysql.connector
-    db=mysql.connector.connect(host=os.getenv('MYSQL_HOST','127.0.0.1'),port=int(os.getenv('MYSQL_PORT','3306')),user=os.environ['MYSQL_USER'],password=os.environ['MYSQL_PASSWORD'])
-    cur=db.cursor()
-    setup=(ROOT/'sql'/'schema.sql').read_text()
-    for stmt in setup.split(';'):
-        if stmt.strip(): cur.execute(stmt)
-    column_map={
-      'customers':['customer_id'],
-      'products':['product_id','product_name','unit_cost_pence'],
-      'orders':['line_id','order_id','customer_id','order_date','product_id','quantity','unit_price_pence','discount_pence','region'],
-      'invoices':['invoice_id','customer_id','order_id','region','invoice_date','due_date','invoice_amount_pence'],
-      'payments':['payment_id','invoice_id','payment_date','payment_amount_pence'],
-      'inventory':['product_id','snapshot_date','stock_quantity','monthly_sales_quantity']}
-    # A fresh schema only: refuse to overwrite populated tables.
-    for name,cols in column_map.items():
-        cur.execute(f'SELECT COUNT(*) FROM {name}')
-        if cur.fetchone()[0]: raise RuntimeError(f'{name} already populated; refusing to overwrite the database')
-        df=pd.read_csv(work/f'{name}.csv',dtype={'product_id':str,'order_id':str})[cols]
-        query=f'INSERT INTO {name} ({",".join(cols)}) VALUES ({",".join(["%s"]*len(cols))})'
-        for i in range(0,len(df),5000):
-            vals=[tuple(v.item() if isinstance(v,np.generic) else v for v in row) for row in df.iloc[i:i+5000].itertuples(index=False,name=None)]
-            cur.executemany(query,vals)
-        db.commit()
-    for stmt in (ROOT/'sql'/'analytics.sql').read_text().split(';'):
-        if stmt.strip(): cur.execute(stmt)
-    cur.execute('SELECT SUM(revenue_pence),SUM(cogs_pence),SUM(gross_profit_pence) FROM v_sales')
-    got=[int(x) for x in cur.fetchone()]
-    assert got==[expected['revenue'],expected['cogs'],expected['profit']],(got,expected)
-    cur.execute('SELECT SUM(invoice_amount_pence),SUM(paid_pence),SUM(outstanding_pence),SUM(CASE WHEN days_overdue>0 THEN outstanding_pence ELSE 0 END) FROM v_receivables')
-    got=[int(x) for x in cur.fetchone()]
-    assert got==[expected['billed'],expected['paid'],expected['outstanding'],expected['overdue']],(got,expected)
-    cur.execute("SELECT SUM(inventory_value_pence),SUM(stock_quantity) FROM v_inventory WHERE snapshot_date='2011-11-30'")
-    assert [int(x) for x in cur.fetchone()]==[expected['inventory_value'],expected['inventory_units']]
-    cur.close(); db.close()
 
-def run(source,work,mysql=False):
-    work.mkdir(parents=True,exist_ok=True)
-    tables=make_records(source,work)
-    out=summarise(*tables,source)
+    tables = {
+        "customers": ["customer_id"],
+        "products": ["product_id", "product_name", "unit_cost_pence"],
+        "orders": [
+            "line_id", "order_id", "customer_id", "order_date", "product_id",
+            "quantity", "unit_price_pence", "discount_pence", "region",
+        ],
+        "invoices": [
+            "invoice_id", "customer_id", "order_id", "region", "invoice_date",
+            "due_date", "invoice_amount_pence",
+        ],
+        "payments": ["payment_id", "invoice_id", "payment_date", "payment_amount_pence"],
+        "inventory": [
+            "product_id", "snapshot_date", "stock_quantity", "monthly_sales_quantity",
+        ],
+    }
+
+    with mysql.connector.connect(
+        host=os.getenv("MYSQL_HOST", "127.0.0.1"),
+        port=int(os.getenv("MYSQL_PORT", "3306")),
+        user=os.environ["MYSQL_USER"],
+        password=os.environ["MYSQL_PASSWORD"],
+    ) as connection:
+        with connection.cursor() as cursor:
+            execute_sql_file(cursor, "schema.sql")
+
+            # Check every table before writing any data.
+            for name in tables:
+                cursor.execute(f"SELECT COUNT(*) FROM {name.upper()}")
+                if cursor.fetchone()[0]:
+                    raise RuntimeError(f"{name.upper()} is populated. Use a fresh project schema.")
+
+            for name, columns in tables.items():
+                load_mysql_table(cursor, work, name, columns)
+            connection.commit()
+
+            execute_sql_file(cursor, "analytics.sql")
+            compare_totals(cursor, expected)
+            execute_sql_file(cursor, "analysis_queries.sql")
+
+
+def execute_sql_file(cursor, filename):
+    sql = (ROOT / "sql" / filename).read_text()
+    for statement in sql.split(";"):
+        if statement.strip():
+            cursor.execute(statement)
+            if cursor.with_rows:
+                cursor.fetchall()
+
+
+def load_mysql_table(cursor, work, name, columns):
+    rows = pd.read_csv(
+        work / f"{name}.csv",
+        dtype={"product_id": str, "order_id": str},
+    )[columns]
+    column_names = ", ".join(column.upper() for column in columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    insert_sql = f"INSERT INTO {name.upper()} ({column_names}) VALUES ({placeholders})"
+
+    for offset in range(0, len(rows), 5_000):
+        batch = rows.iloc[offset:offset + 5_000]
+        cursor.executemany(insert_sql, list(batch.itertuples(index=False, name=None)))
+
+
+def compare_totals(cursor, expected):
+    cursor.execute("""
+        SELECT
+            SUM(REVENUE_PENCE),
+            SUM(COGS_PENCE),
+            SUM(GROSS_PROFIT_PENCE)
+        FROM V_SALES
+    """)
+    sales_totals = [int(value) for value in cursor.fetchone()]
+    assert sales_totals == [expected["revenue"], expected["cogs"], expected["profit"]]
+
+    cursor.execute("""
+        SELECT
+            SUM(INVOICE_AMOUNT_PENCE),
+            SUM(PAID_PENCE),
+            SUM(OUTSTANDING_PENCE),
+            SUM(CASE WHEN DAYS_OVERDUE > 0 THEN OUTSTANDING_PENCE ELSE 0 END)
+        FROM V_RECEIVABLES
+    """)
+    receivable_totals = [int(value) for value in cursor.fetchone()]
+    assert receivable_totals == [
+        expected["billed"], expected["paid"], expected["outstanding"], expected["overdue"],
+    ]
+
+    cursor.execute("""
+        SELECT SUM(INVENTORY_VALUE_PENCE), SUM(STOCK_QUANTITY)
+        FROM V_INVENTORY
+        WHERE SNAPSHOT_DATE = '2011-11-30'
+    """)
+    stock_totals = [int(value) for value in cursor.fetchone()]
+    assert stock_totals == [expected["inventory_value"], expected["inventory_units"]]
+
+
+def run(source, work, mysql=False):
+    work.mkdir(parents=True, exist_ok=True)
+    tables = make_records(source, work)
+    snapshot = summarise(*tables, source)
+
     if mysql:
-        verify_mysql(work,out['headline'])
-        out['meta']['sqlVerification']='PASS: independent MySQL 8 vs Python revenue, COGS, gross profit, receivables and closing stock'
-        out['checks'].append({'name':'MySQL vs Python financial totals','status':'PASS','value':0})
-    write_json(ROOT/'dashboard/public/data/analysis.json',out)
-    write_json(work/'summary.json',{k:out[k] for k in ['meta','headline','issues','checks','fixtures','sales','stockMonths']})
-    print(json.dumps(out['headline'],indent=2))
-    return out
+        verify_mysql(work, snapshot["headline"])
+        snapshot["meta"]["sqlVerification"] = (
+            "PASS: independent MySQL 8 vs Python revenue, COGS, gross profit, "
+            "receivables and closing stock"
+        )
+        snapshot["checks"].append({
+            "name": "MySQL vs Python financial totals",
+            "status": "PASS",
+            "value": 0,
+        })
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--source',type=Path)
-    parser.add_argument('--work',type=Path,default=ROOT/'work')
-    parser.add_argument('--mysql',action='store_true')
-    args=parser.parse_args()
-    args.work.mkdir(parents=True,exist_ok=True)
-    run(args.source or fetch_source(args.work),args.work,args.mysql)
+    write_json(ROOT / "dashboard" / "public" / "data" / "analysis.json", snapshot)
+    summary_keys = ["meta", "headline", "issues", "checks", "fixtures", "sales", "stockMonths"]
+    write_json(work / "summary.json", {key: snapshot[key] for key in summary_keys})
+    print(json.dumps(snapshot["headline"], indent=2))
+    return snapshot
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--work", type=Path, default=ROOT / "work")
+    parser.add_argument("--mysql", action="store_true")
+    args = parser.parse_args()
+
+    args.work.mkdir(parents=True, exist_ok=True)
+    run(args.source or fetch_source(args.work), args.work, args.mysql)

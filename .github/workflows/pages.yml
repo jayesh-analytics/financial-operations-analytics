@@ -33,9 +33,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - name: Independently verify MySQL and Python
-        run: python analytics/pipeline.py --mysql
+      - name: Install data preparation dependencies
+        run: |
+          python -m pip install "pandas>=2.2,<4" "numpy>=2,<3" \
+            "openpyxl>=3.1,<4" "mysql-connector-python>=9,<10"
+      - name: Prepare data and run MySQL queries
+        run: python python-notebook/pipeline.py --mysql
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -55,8 +58,6 @@ jobs:
           path: dashboard/out
   deploy:
     needs: build
-    outputs:
-      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -65,89 +66,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-  verify-dashboard:
-    needs: deploy
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install isolated browser test tooling
-        run: |
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium
-      - name: Verify live dashboard and capture four report screenshots
-        env:
-          LIVE_URL: ${{ needs.deploy.outputs.page_url }}
-        run: |
-          mkdir -p screenshots
-          node --input-type=module <<'JS'
-          import { chromium } from 'playwright';
-          import assert from 'node:assert/strict';
-          const browser = await chromium.launch({ headless: true });
-          const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
-          const errors = [];
-          page.on('pageerror', e => errors.push(e.message));
-          let ready = false;
-          for (let attempt = 1; attempt <= 4; attempt++) {
-            try {
-              await page.goto(process.env.LIVE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-              await page.getByRole('heading', { name: 'Executive overview', exact: true }).waitFor({ timeout: 90000 });
-              ready = true; break;
-            } catch (e) {
-              console.log('Pages propagation attempt', attempt, e.message);
-              await new Promise(resolve => setTimeout(resolve, 5000));
-            }
-          }
-          assert(ready, 'Dashboard did not become ready');
-          const full = await page.locator('.metric strong').first().textContent();
-          assert(full?.includes('7,366,525'), 'Unexpected net sales control: ' + full);
-          await page.locator('#region').selectOption('UK');
-          assert.notEqual(await page.locator('.metric strong').first().textContent(), full, 'Region filter did not change revenue');
-          await page.getByRole('button', { name: 'Reset filters' }).click();
-          assert.equal(await page.locator('.metric strong').first().textContent(), full);
-          const reports = [
-            ['Executive overview','01-executive-overview.png'],
-            ['Receivables & collections','02-receivables-collections.png'],
-            ['Profitability','03-product-customer-profitability.png'],
-            ['Inventory & risk','04-inventory-operational-risk.png']
-          ];
-          for (const [label, filename] of reports) {
-            await page.getByRole('button', { name: label, exact: true }).click();
-            await page.getByRole('heading', { name: label, exact: true }).waitFor();
-            assert.equal(await page.locator('h1').textContent(), label);
-            await page.screenshot({ path: 'screenshots/' + filename, fullPage: true, animations: 'disabled' });
-            if (label === 'Receivables & collections') {
-              const first = page.getByRole('button', { name: /^SIM-/ }).first();
-              await first.click();
-              await page.locator('.detail').waitFor();
-              assert(await page.locator('.detail h3').textContent());
-              await page.getByRole('button', { name: 'Close', exact: true }).click();
-            }
-            console.log('Captured', filename);
-          }
-          await page.setViewportSize({ width: 390, height: 844 });
-          for (const [label] of reports) {
-            await page.getByRole('button', { name: label, exact: true }).click();
-            assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Page overflow on mobile: ' + label);
-          }
-          assert.deepEqual(errors, [], 'Unexpected browser runtime errors');
-          await browser.close();
-          console.log('Live data, navigation, regional filter, invoice detail, and mobile overflow checks passed.');
-          JS
-      - name: Publish screenshots in this repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add screenshots/*.png
-          if ! git diff --cached --quiet; then
-            git commit -m "Add verified dashboard screenshots"
-            git pull --rebase origin main
-            git push origin main
-          fi

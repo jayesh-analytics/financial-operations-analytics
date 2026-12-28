@@ -10,3 +10,4 @@ out/
 .ipynb_checkpoints/
 work/
 .DS_Store
+dashboard/public/data/analysis.json
